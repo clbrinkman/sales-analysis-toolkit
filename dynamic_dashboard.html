@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>采购经营分析看板</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'SimSun', '宋体', 'Songti SC', serif;
+    background: #f5f4f0; color: #2d2d2d; line-height: 1.8;
+  }
+  .container { max-width: 1400px; margin: 0 auto; padding: 40px 32px; }
+
+  .upload-zone {
+    border: 2px dashed #d8d6cf; border-radius: 6px;
+    padding: 80px 40px; text-align: center; background: #fff;
+    cursor: pointer; transition: border-color 0.2s, background 0.2s;
+  }
+  .upload-zone:hover, .upload-zone.dragover {
+    border-color: #c96442; background: #fdf8f5;
+  }
+  .upload-zone .upload-icon {
+    font-size: 56px; color: #c96442; margin-bottom: 16px; font-weight: bold;
+  }
+  .upload-zone .upload-text { font-size: 16px; color: #2d2d2d; margin-bottom: 8px; }
+  .upload-zone .upload-hint { font-size: 13px; color: #8a8a82; }
+  .upload-zone input { display: none; }
+  .upload-zone .upload-loading { display: none; font-size: 14px; color: #c96442; }
+
+  .header {
+    border-bottom: 1px solid #d8d6cf; padding-bottom: 28px; margin-bottom: 32px;
+  }
+  .header h1 { font-size: 28px; font-weight: bold; letter-spacing: 2px; color: #1a1a1a; }
+  .header .subtitle { font-size: 14px; color: #8a8a82; margin-top: 8px; letter-spacing: 1px; }
+  .header .meta-line {
+    display: flex; gap: 32px; margin-top: 16px; font-size: 13px; color: #8a8a82; flex-wrap: wrap;
+  }
+  .header .header-btns { margin-left: auto; display: flex; gap: 10px; align-items: flex-start; }
+  .header .hbtn {
+    font-size: 13px; color: #5b7a8c; cursor: pointer;
+    border: 1px solid #5b7a8c; border-radius: 3px; padding: 6px 16px; background: #fff;
+  }
+  .header .hbtn:hover { background: #5b7a8c; color: #fff; }
+  .header .hbtn.accent { color: #c96442; border-color: #c96442; }
+  .header .hbtn.accent:hover { background: #c96442; color: #fff; }
+  .header .hbtn.loading { opacity: 0.5; pointer-events: none; }
+
+  .report-box {
+    background: #fff; border: 1px solid #e5e3dd; border-radius: 4px;
+    padding: 28px 36px; font-size: 14px; color: #2d2d2d;
+  }
+  .report-box h1, .report-box h2, .report-box h3 {
+    color: #1a1a1a; margin: 20px 0 10px; letter-spacing: 1px;
+  }
+  .report-box h1 { font-size: 19px; } .report-box h2 { font-size: 17px; } .report-box h3 { font-size: 15px; }
+  .report-box h1:first-child, .report-box h2:first-child, .report-box h3:first-child { margin-top: 0; }
+  .report-box ul, .report-box ol { padding-left: 24px; margin: 8px 0; }
+  .report-box li { margin: 4px 0; }
+  .report-box strong { color: #c96442; }
+  .report-box p { margin: 8px 0; }
+  .report-box .report-loading { color: #c96442; font-size: 14px; }
+  .report-box .report-error { color: #a03a3a; font-size: 13px; white-space: pre-wrap; }
+  .report-actions { margin-top: 16px; display: flex; gap: 10px; }
+  .report-actions .hbtn {
+    font-size: 12px; color: #8a8a82; cursor: pointer;
+    border: 1px solid #d8d6cf; border-radius: 3px; padding: 5px 14px; background: #fff;
+  }
+  .report-actions .hbtn:hover { color: #c96442; border-color: #c96442; }
+
+  .llm-mask {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.35);
+    display: flex; align-items: center; justify-content: center; z-index: 100;
+  }
+  .llm-modal {
+    background: #fff; border-radius: 6px; padding: 28px 32px; width: 460px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.15);
+  }
+  .llm-modal h3 { font-size: 17px; color: #1a1a1a; letter-spacing: 1px; }
+  .llm-modal label { display: block; font-size: 13px; color: #8a8a82; margin: 16px 0 5px; }
+  .llm-modal input {
+    width: 100%; padding: 8px 12px; border: 1px solid #d8d6cf; border-radius: 3px;
+    font-size: 13px; font-family: inherit; color: #2d2d2d;
+  }
+  .llm-modal input:focus { outline: none; border-color: #c96442; }
+  .llm-modal .modal-actions { margin-top: 24px; display: flex; gap: 12px; justify-content: flex-end; }
+  .llm-modal .mbtn { padding: 7px 20px; border-radius: 3px; font-size: 13px; cursor: pointer; }
+  .llm-modal .mbtn.primary { background: #c96442; color: #fff; border: 1px solid #c96442; }
+  .llm-modal .mbtn.ghost { background: #fff; color: #8a8a82; border: 1px solid #d8d6cf; }
+  .llm-modal .llm-tip { font-size: 12px; color: #aaa9a2; margin-top: 16px; line-height: 1.7; }
+
+  .section { margin-bottom: 48px; }
+  .section-title {
+    font-size: 20px; font-weight: bold; color: #1a1a1a;
+    border-left: 4px solid #c96442; padding-left: 14px; margin-bottom: 20px; letter-spacing: 1px;
+  }
+  .section-subtitle {
+    font-size: 14px; color: #8a8a82; margin-bottom: 20px; margin-top: -16px; padding-left: 18px;
+  }
+
+  .kpi-row { display: flex; gap: 20px; margin-bottom: 32px; flex-wrap: wrap; }
+  .kpi-card {
+    flex: 1; min-width: 180px; background: #fff; border: 1px solid #e5e3dd;
+    border-radius: 4px; padding: 24px 20px; text-align: center;
+  }
+  .kpi-card .label { font-size: 13px; color: #8a8a82; margin-bottom: 8px; letter-spacing: 1px; }
+  .kpi-card .value { font-size: 28px; font-weight: bold; color: #c96442; }
+  .kpi-card .unit { font-size: 14px; color: #8a8a82; margin-left: 4px; }
+
+  .chart-grid { display: grid; gap: 20px; }
+  .chart-grid.cols-2 { grid-template-columns: 1fr 1fr; }
+  .chart-grid.cols-1 { grid-template-columns: 1fr; }
+  .chart-card {
+    background: #fff; border: 1px solid #e5e3dd; border-radius: 4px; padding: 20px 24px;
+  }
+  .chart-card .chart-title { font-size: 15px; font-weight: bold; color: #1a1a1a; margin-bottom: 4px; }
+  .chart-card .chart-desc { font-size: 12px; color: #8a8a82; margin-bottom: 12px; }
+  .chart-card .chart-body { width: 100%; height: 340px; }
+  .chart-card .chart-body.tall { height: 420px; }
+  .chart-card .chart-body.short { height: 280px; }
+
+  .sub-section-title {
+    font-size: 16px; font-weight: bold; color: #1a1a1a;
+    border-left: 4px solid #8a8a82; padding-left: 14px; margin-bottom: 16px; margin-top: 8px;
+  }
+
+  .divider { border: none; border-top: 1px solid #d8d6cf; margin: 48px 0; }
+
+  .footer {
+    text-align: center; font-size: 12px; color: #aaa9a2;
+    padding: 32px 0; border-top: 1px solid #d8d6cf; margin-top: 48px;
+  }
+  .hidden { display: none !important; }
+
+  @media (max-width: 900px) {
+    .chart-grid.cols-2 { grid-template-columns: 1fr; }
+    .kpi-row { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div id="uploadView">
+    <div class="upload-zone" id="uploadZone">
+      <div class="upload-icon">+</div>
+      <div class="upload-text">点击或拖拽 Excel 文件到此处</div>
+      <div class="upload-hint">支持 .xlsx / .xls / .csv / 数据本地解析, 不上传服务器</div>
+      <div class="upload-loading" id="uploadLoading">解析中...</div>
+      <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
+    </div>
+  </div>
+
+  <div id="dashboardView" class="hidden">
+    <div class="header">
+      <h1 id="dashTitle">采购经营分析看板</h1>
+      <div class="subtitle">基于导入数据自动生成 / 按经营维度切分</div>
+      <div class="meta-line" id="metaLine"></div>
+      <div class="header-btns">
+        <div class="hbtn" id="genReportBtn">生成 AI 报告</div>
+        <div class="hbtn" id="llmSettingsBtn">AI 设置</div>
+        <div class="hbtn accent" id="reuploadBtn">重新上传</div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">一、经营总览</div>
+      <div class="section-subtitle">核心指标速览, 把握全局基本盘</div>
+      <div class="kpi-row" id="kpiRow"></div>
+    </div>
+
+    <div class="section hidden" id="reportSection">
+      <div class="section-title">二、AI 分析报告</div>
+      <div class="section-subtitle">由大模型基于数据摘要生成, 仅供决策参考</div>
+      <div class="report-box" id="reportBox"></div>
+      <div class="report-actions hidden" id="reportActions">
+        <div class="hbtn" id="downloadReportBtn">下载 Markdown</div>
+        <div class="hbtn" id="copyReportBtn">复制全文</div>
+      </div>
+    </div>
+
+    <div id="chartArea"></div>
+
+    <div class="footer" id="footerText"></div>
+  </div>
+
+</div>
+
+<div class="llm-mask hidden" id="llmMask">
+  <div class="llm-modal">
+    <h3>AI 接口设置</h3>
+    <label>Base URL (OpenAI 兼容接口)</label>
+    <input type="text" id="cfgBaseUrl" placeholder="https://api.deepseek.com/v1">
+    <label>API Key</label>
+    <input type="password" id="cfgApiKey" placeholder="sk-...">
+    <label>模型</label>
+    <input type="text" id="cfgModel" placeholder="deepseek-chat">
+    <div class="llm-tip">
+      支持任何 OpenAI 兼容的 /chat/completions 接口 (DeepSeek / OpenAI / Moonshot / 内部网关等)。<br>
+      配置保存在浏览器 localStorage; 生成报告时会把<b>聚合后的数据摘要</b> (非原始明细) 发送到该接口, 请确认数据可出域。<br>
+      若浏览器报跨域 (CORS) 错误, 说明该接口不允许浏览器直连, 需换支持 CORS 的网关或加一层本地代理。
+    </div>
+    <div class="modal-actions">
+      <div class="mbtn ghost" id="llmCancelBtn">取消</div>
+      <div class="mbtn primary" id="llmSaveBtn">保存</div>
+    </div>
+  </div>
+</div>
+
+<script>
+var C = {
+  primary: '#c96442', primaryLight: '#e08a6e',
+  secondary: '#5b7a8c', neutral: '#8a8a82', warm: '#d4a574',
+  green: '#6b8e6b', purple: '#8c7a9e', blue: '#6a8caf',
+  text: '#2d2d2d', textLight: '#8a8a82',
+  bg: '#f5f4f0', border: '#e5e3dd', axis: '#d8d6cf', split: '#ececea',
+  palette: ['#c96442','#5b7a8c','#d4a574','#6b8e6b','#8c7a9e','#6a8caf','#b8a090','#7a9e9e'],
+  font: 'SimSun, 宋体, serif'
+};
+
+var Data = { rows: [], headers: [], fields: [], roles: {} };
+
+// ============================================================
+// 角色识别: 按字段名模式匹配经营维度
+// ============================================================
+var ROLE_PATTERNS = {
+  date:      [/日期|date|time|时间/i],
+  quantity:  [/采购数量|数量|amount|qty|count|金额|销量|销售额/i],
+  product:   [/产品大类|产品类别|品类|product.*cat/i],
+  subProduct:[/细分|型号|细分型号|sub.*product|item/i],
+  region:    [/大区|区域|region/i],
+  province:  [/省份|省$/i],
+  city:      [/城市|市$|city/i],
+  customer:  [/客户|客户全称|customer|client/i],
+  orgType:   [/机构|性质|机构性质|org.*type/i],
+  channel:   [/渠道|采购渠道|channel/i],
+  manager:   [/经理|区域经理|负责人|manager|owner|sales/i],
+  label:     [/标签|特价|标签|tag|label|level/i],
+  serviceProvider: [/服务商|service.*provider|供应商/i],
+  flowChannel:[/流通|途径|流通途径|flow|distrib/i],
+  regionType:[/区域性质|区域类型/i],
+  seq:       [/序号|编号|seq|index|id/i],
+};
+
+function detectRole(name) {
+  for (var role in ROLE_PATTERNS) {
+    var patterns = ROLE_PATTERNS[role];
+    for (var i = 0; i < patterns.length; i++) {
+      if (patterns[i].test(name)) return role;
+    }
+  }
+  return null;
+}
+
+function detectFields(headers, rows) {
+  var fields = [];
+  var roles = {};
+  for (var i = 0; i < headers.length; i++) {
+    var name = headers[i];
+    var vals = rows.map(function(r) { return r[name]; }).filter(function(v) { return v !== '' && v != null; });
+    var sample = vals.slice(0, 3).map(String).join(', ');
+    var type = 'text';
+    var role = detectRole(name);
+
+    // 日期检测
+    var dateCnt = 0;
+    for (var j = 0; j < Math.min(vals.length, 100); j++) {
+      var v = vals[j];
+      if (v instanceof Date) { dateCnt++; continue; }
+      if (typeof v === 'string' && /^\d{4}[-\/]\d{1,2}[-\/]\d{1,2}/.test(v)) dateCnt++;
+    }
+    if (dateCnt > vals.length * 0.7) { type = 'date'; if (!role) role = 'date'; }
+
+    // 数值检测
+    if (type !== 'date') {
+      var numCnt = 0;
+      for (var j = 0; j < Math.min(vals.length, 100); j++) {
+        var v = vals[j];
+        if (typeof v === 'number') { numCnt++; continue; }
+        if (typeof v === 'string' && v.trim() !== '' && !isNaN(parseFloat(v.replace(/,/g, '')))) numCnt++;
+      }
+      if (numCnt > vals.length * 0.8) { type = 'number'; if (!role) role = 'quantity'; }
+    }
+
+    // 分类检测
+    if (type === 'text') {
+      var uniq = {};
+      for (var j = 0; j < Math.min(vals.length, 500); j++) uniq[String(vals[j])] = true;
+      var uniqCnt = Object.keys(uniq).length;
+      if (uniqCnt > 0 && uniqCnt <= 100) { type = 'category'; }
+    }
+
+    fields.push({ name: name, type: type, role: role, sample: sample });
+    if (role) roles[role] = name;
+  }
+  Data.roles = roles;
+  return fields;
+}
+
+// ============================================================
+// 数据聚合
+// ============================================================
+function toNum(v) {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'string') { var n = parseFloat(v.replace(/,/g, '').trim()); return isNaN(n) ? 0 : n; }
+  return 0;
+}
+
+function getMeasure() {
+  return Data.roles.quantity || Data.fields.filter(function(f){return f.type==='number';})[0]?.name;
+}
+
+function aggregateBy(dim, measure) {
+  var map = {};
+  for (var i = 0; i < Data.rows.length; i++) {
+    var key = String(Data.rows[i][dim] || 'N/A');
+    var val = toNum(Data.rows[i][measure]);
+    if (!map[key]) map[key] = 0;
+    map[key] += val;
+  }
+  var result = [];
+  for (var k in map) result.push({ name: k, value: Math.round(map[k]) });
+  return result;
+}
+
+function aggregateByDate(dateField, measure) {
+  var map = {};
+  for (var i = 0; i < Data.rows.length; i++) {
+    var ds = String(Data.rows[i][dateField] || '');
+    var month = ds.slice(0, 7);
+    if (!month) continue;
+    var val = toNum(Data.rows[i][measure]);
+    if (!map[month]) map[month] = 0;
+    map[month] += val;
+  }
+  var result = [];
+  for (var k in map) result.push([k, Math.round(map[k])]);
+  result.sort(function(a, b) { return a[0] < b[0] ? -1 : 1; });
+  return result;
+}
+
+function crossAggregate(dim1, dim2, measure) {
+  var matrix = {}, d1 = {}, d2 = {};
+  for (var i = 0; i < Data.rows.length; i++) {
+    var v1 = String(Data.rows[i][dim1] || 'N/A');
+    var v2 = String(Data.rows[i][dim2] || 'N/A');
+    var val = toNum(Data.rows[i][measure]);
+    if (!matrix[v1]) matrix[v1] = {};
+    if (!matrix[v1][v2]) matrix[v1][v2] = 0;
+    matrix[v1][v2] += val;
+    d1[v1] = true; d2[v2] = true;
+  }
+  var l1 = Object.keys(d1).sort(), l2 = Object.keys(d2).sort();
+  if (l1.length > 15) l1 = l1.slice(0, 15);
+  if (l2.length > 15) l2 = l2.slice(0, 15);
+  var data = [], vals = [];
+  for (var i = 0; i < l1.length; i++) {
+    for (var j = 0; j < l2.length; j++) {
+      var v = Math.round((matrix[l1[i]] || {})[l2[j]] || 0);
+      data.push([j, i, v]); vals.push(v);
+    }
+  }
+  return { data: data, dim1List: l1, dim2List: l2, min: vals.length ? Math.min.apply(null, vals) : 0, max: vals.length ? Math.max.apply(null, vals) : 1 };
+}
+
+function crossGrouped(dim1, dim2, measure) {
+  var matrix = {}, d1 = {}, d2 = {};
+  for (var i = 0; i < Data.rows.length; i++) {
+    var v1 = String(Data.rows[i][dim1] || 'N/A');
+    var v2 = String(Data.rows[i][dim2] || 'N/A');
+    var val = toNum(Data.rows[i][measure]);
+    if (!matrix[v1]) matrix[v1] = {};
+    if (!matrix[v1][v2]) matrix[v1][v2] = 0;
+    matrix[v1][v2] += val;
+    d1[v1] = true; d2[v2] = true;
+  }
+  var l1 = Object.keys(d1), l2 = Object.keys(d2);
+  var series = l2.map(function(cat) {
+    return {
+      name: cat,
+      type: 'bar',
+      barWidth: '30%',
+      data: l1.map(function(d) { return Math.round(matrix[d][cat] || 0); }),
+      itemStyle: { borderRadius: [3, 3, 0, 0] }
+    };
+  });
+  return { categories: l1, series: series };
+}
+
+function uniqCount(field) {
+  var u = {};
+  for (var i = 0; i < Data.rows.length; i++) u[String(Data.rows[i][field])] = true;
+  return Object.keys(u).length;
+}
+
+// ============================================================
+// ECharts 配置
+// ============================================================
+function baseOpt() {
+  return {
+    textStyle: { fontFamily: C.font, color: C.text, fontSize: 12 },
+    grid: { left: '3%', right: '4%', bottom: '3%', top: '12%', containLabel: true },
+    tooltip: { trigger: 'axis', backgroundColor: '#fff', borderColor: C.axis, textStyle: { color: C.text, fontFamily: C.font } }
+  };
+}
+
+function barOptH(data, opts) {
+  opts = opts || {};
+  data.sort(function(a, b) { return b.value - a.value; });
+  if (opts.topN) data = data.slice(0, opts.topN);
+  else if (data.length > 20) data = data.slice(0, 20);
+  var names = data.map(function(d) { return d.name; }).reverse();
+  var vals = data.map(function(d) { return d.value; }).reverse();
+  var color = opts.color || C.primary;
+  var lightColor = opts.colorLight || C.primaryLight;
+  return Object.assign(baseOpt(), {
+    grid: Object.assign(baseOpt().grid, opts.grid || {}),
+    xAxis: { type: 'value', axisLine: { show: false }, splitLine: { lineStyle: { color: C.split, type: 'dashed' } }, axisLabel: { color: C.textLight } },
+    yAxis: { type: 'category', data: names, axisLine: { lineStyle: { color: C.axis } }, axisLabel: { color: C.text, fontSize: opts.fontSize || 11 } },
+    series: [{ type: 'bar', data: vals, barWidth: '55%',
+      itemStyle: { color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [{ offset: 0, color: color }, { offset: 1, color: lightColor }]), borderRadius: [0, 3, 3, 0] },
+      label: { show: true, position: 'right', color: C.text, fontSize: 11, fontFamily: 'Georgia' }
+    }]
+  });
+}
+
+function barOptV(data, opts) {
+  opts = opts || {};
+  data.sort(function(a, b) { return b.value - a.value; });
+  if (opts.topN) data = data.slice(0, opts.topN);
+  var names = data.map(function(d) { return d.name; });
+  var vals = data.map(function(d, i) {
+    return { value: d.value, itemStyle: { color: opts.colorFn ? opts.colorFn(i, d, data) : C.primary, borderRadius: [3, 3, 0, 0] } };
+  });
+  var opt = Object.assign(baseOpt(), {
+    grid: Object.assign(baseOpt().grid, opts.grid || { bottom: '10%' }),
+    xAxis: { type: 'category', data: names, axisLine: { lineStyle: { color: C.axis } }, axisLabel: { color: C.text, fontSize: opts.fontSize || 11, rotate: opts.rotate || 0 } },
+    yAxis: { type: 'value', axisLine: { show: false }, splitLine: { lineStyle: { color: C.split, type: 'dashed' } }, axisLabel: { color: C.textLight } },
+    series: [{ type: 'bar', data: vals, barWidth: '50%',
+      label: { show: true, position: 'top', color: C.text, fontSize: opts.labelSize || 11, fontFamily: 'Georgia', rotate: opts.labelRotate || 0 }
+    }]
+  });
+  if (opts.markLine) opt.series[0].markLine = opts.markLine;
+  return opt;
+}
+
+function pieOpt(data, opts) {
+  opts = opts || {};
+  data.sort(function(a, b) { return b.value - a.value; });
+  if (data.length > 12) data = data.slice(0, 12);
+  return {
+    textStyle: { fontFamily: C.font, color: C.text, fontSize: 12 },
+    tooltip: { trigger: 'item', backgroundColor: '#fff', borderColor: C.axis, textStyle: { color: C.text } },
+    legend: { bottom: 0, textStyle: { color: C.textLight, fontSize: 11 }, itemWidth: 10, itemHeight: 10 },
+    series: [{ type: 'pie', radius: [opts.innerR || '38%', opts.outerR || '68%'], center: ['50%', '45%'],
+      data: data.map(function(d, i) { return { name: d.name, value: d.value, itemStyle: { color: C.palette[i % C.palette.length] } }; }),
+      label: { color: C.text, fontSize: 11, formatter: '{b}\n{d}%' },
+      labelLine: { length: 12, length2: 8 },
+      itemStyle: { borderColor: '#fff', borderWidth: 2 }
+    }]
+  };
+}
+
+function lineOpt(data) {
+  var names = data.map(function(d) { return d[0]; });
+  var vals = data.map(function(d) { return d[1]; });
+  return Object.assign(baseOpt(), {
+    xAxis: { type: 'category', data: names, axisLine: { lineStyle: { color: C.axis } }, axisLabel: { color: C.textLight, fontSize: 11 } },
+    yAxis: { type: 'value', axisLine: { show: false }, splitLine: { lineStyle: { color: C.split, type: 'dashed' } }, axisLabel: { color: C.textLight } },
+    series: [{ type: 'line', data: vals, smooth: true,
+      lineStyle: { color: C.primary, width: 2.5 }, itemStyle: { color: C.primary },
+      areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(201,100,66,0.25)' }, { offset: 1, color: 'rgba(201,100,66,0.02)' }]) },
+      markPoint: { symbol: 'pin', symbolSize: 45, itemStyle: { color: C.primary }, label: { color: '#fff', fontSize: 11, fontFamily: 'Georgia' }, data: [{ type: 'max', name: '峰值' }, { type: 'min', name: '低谷' }] },
+      markLine: { symbol: 'none', lineStyle: { color: C.neutral, type: 'dashed', width: 1 }, label: { color: C.neutral, fontSize: 11 }, data: [{ type: 'average', name: '均值' }] }
+    }]
+  });
+}
+
+function dualBarOpt(topData, botData, label) {
+  topData.sort(function(a, b) { return b.value - a.value; });
+  botData.sort(function(a, b) { return b.value - a.value; });
+  topData = topData.slice(0, 10);
+  botData = botData.slice(-10);
+  return Object.assign(baseOpt(), {
+    legend: { top: 0, right: 0, textStyle: { color: C.textLight, fontSize: 11 }, itemWidth: 12, itemHeight: 8 },
+    grid: { left: '3%', right: '4%', bottom: '3%', top: '15%', containLabel: true },
+    xAxis: { type: 'category', data: topData.map(function(d) { return d.name; }), axisLine: { lineStyle: { color: C.axis } }, axisLabel: { color: C.textLight, fontSize: 10, rotate: 30 } },
+    yAxis: { type: 'value', axisLine: { show: false }, splitLine: { lineStyle: { color: C.split, type: 'dashed' } }, axisLabel: { color: C.textLight } },
+    series: [
+      { name: 'Top 10', type: 'bar', data: topData.map(function(d) { return d.value; }), barWidth: '35%', itemStyle: { color: C.primary, borderRadius: [3, 3, 0, 0] }, label: { show: true, position: 'top', color: C.text, fontSize: 10, fontFamily: 'Georgia' } },
+      { name: 'Bottom 10', type: 'bar', data: botData.map(function(d) { return d.value; }), barWidth: '35%', itemStyle: { color: C.neutral, borderRadius: [3, 3, 0, 0] }, label: { show: true, position: 'top', color: C.text, fontSize: 10, fontFamily: 'Georgia' } }
+    ]
+  });
+}
+
+function groupedBarOpt(crossData, label1, label2) {
+  return Object.assign(baseOpt(), {
+    legend: { top: 0, right: 0, textStyle: { color: C.textLight, fontSize: 11 } },
+    grid: { left: '3%', right: '4%', bottom: '3%', top: '15%', containLabel: true },
+    xAxis: { type: 'category', data: crossData.categories, axisLine: { lineStyle: { color: C.axis } }, axisLabel: { color: C.textLight, fontSize: 10, rotate: 20 } },
+    yAxis: { type: 'value', axisLine: { show: false }, splitLine: { lineStyle: { color: C.split, type: 'dashed' } }, axisLabel: { color: C.textLight } },
+    series: crossData.series.map(function(s, i) {
+      s.itemStyle = { color: i === 0 ? C.primary : C.secondary, borderRadius: [3, 3, 0, 0] };
+      return s;
+    })
+  });
+}
+
+function heatOpt(cross, label1, label2) {
+  return {
+    textStyle: { fontFamily: C.font, color: C.text, fontSize: 12 },
+    tooltip: { position: 'top', backgroundColor: '#fff', borderColor: C.axis, textStyle: { color: C.text },
+      formatter: function(p) { return cross.dim1List[p.value[1]] + ' / ' + cross.dim2List[p.value[0]] + '<br/>' + Math.round(p.value[2]).toLocaleString(); } },
+    grid: { left: '10%', right: '5%', bottom: '15%', top: '8%' },
+    xAxis: { type: 'category', data: cross.dim2List, axisLine: { lineStyle: { color: C.axis } }, axisLabel: { color: C.text, fontSize: 11, rotate: 15 }, splitArea: { show: true, areaStyle: { color: ['#faf9f5', '#fff'] } } },
+    yAxis: { type: 'category', data: cross.dim1List, axisLine: { lineStyle: { color: C.axis } }, axisLabel: { color: C.text, fontSize: 11 }, splitArea: { show: true, areaStyle: { color: ['#faf9f5', '#fff'] } } },
+    visualMap: { min: cross.min, max: cross.max, calculable: true, orient: 'horizontal', left: 'center', bottom: 0, textStyle: { color: C.textLight, fontSize: 11 }, inRange: { color: ['#f5f0ed', '#e8c4b0', '#c96442', '#8a3a1e'] } },
+    series: [{ type: 'heatmap', data: cross.data, label: { show: true, color: '#2d2d2d', fontSize: 10, fontFamily: 'Georgia' }, emphasis: { itemStyle: { shadowBlur: 10, shadowColor: 'rgba(0,0,0,0.3)' } } }]
+  };
+}
+
+// ============================================================
+// 看板生成: 按经营维度切分
+// ============================================================
+function generateDashboard(fileName) {
+  var R = Data.roles;
+  var measure = getMeasure();
+  var hasMeasure = !!measure;
+
+  // --- KPI ---
+  var kpis = [];
+  kpis.push({ label: '数据行数', value: Data.rows.length.toLocaleString(), unit: '行' });
+  if (hasMeasure) {
+    var total = Data.rows.reduce(function(s, r) { return s + toNum(r[measure]); }, 0);
+    kpis.push({ label: measure + ' (总计)', value: total.toLocaleString(), unit: '' });
+  }
+  if (R.date) {
+    var ds = Data.rows.map(function(r) { return String(r[R.date]); }).filter(Boolean).sort();
+    if (ds.length) kpis.push({ label: '时间范围', value: ds[0].slice(0, 10) + ' ~ ' + ds[ds.length - 1].slice(0, 10), unit: '' });
+  }
+  var roleLabels = { product: '产品大类', subProduct: '细分型号', region: '大区', province: '省份',
+    customer: '客户', manager: '区域经理', channel: '渠道', orgType: '机构性质', label: '特价标签',
+    serviceProvider: '服务商', flowChannel: '流通途径' };
+  for (var role in roleLabels) {
+    if (R[role]) kpis.push({ label: roleLabels[role] + ' (去重)', value: uniqCount(R[role]).toLocaleString(), unit: '个' });
+  }
+
+  var kpiHtml = '';
+  for (var i = 0; i < kpis.length; i++) {
+    kpiHtml += '<div class="kpi-card"><div class="label">' + kpis[i].label + '</div>' +
+      '<div class="value">' + kpis[i].value + '<span class="unit">' + kpis[i].unit + '</span></div></div>';
+  }
+  document.getElementById('kpiRow').innerHTML = kpiHtml;
+
+  // --- Meta ---
+  var metaParts = [];
+  metaParts.push('<span>文件: ' + fileName + '</span>');
+  metaParts.push('<span>记录数: ' + Data.rows.length.toLocaleString() + '</span>');
+  var roleList = [];
+  for (var role in roleLabels) { if (R[role]) roleList.push(roleLabels[role]); }
+  if (roleList.length) metaParts.push('<span>识别维度: ' + roleList.join(' / ') + '</span>');
+  document.getElementById('metaLine').innerHTML = metaParts.join('');
+
+  // --- Charts by section ---
+  var chartArea = document.getElementById('chartArea');
+  var html = '';
+  var charts = [];
+  var counter = 0;
+
+  function addSection(num, title, subtitle) {
+    html += '<div class="section">' +
+      '<div class="section-title">' + title + '</div>' +
+      '<div class="section-subtitle">' + subtitle + '</div>' +
+      '<div class="chart-grid cols-2" id="grid_' + num + '">';
+  }
+  function addChart(title, desc, optFn, isWide) {
+    var id = 'chart_' + (++counter);
+    var cls = isWide ? 'chart-body tall' : 'chart-body';
+    html += '<div class="chart-card"><div class="chart-title">' + title + '</div>' +
+      '<div class="chart-desc">' + desc + '</div>' +
+      '<div class="' + cls + '" id="' + id + '"></div></div>';
+    charts.push({ id: id, optFn: optFn });
+  }
+  function closeSection() { html += '</div></div>'; }
+  function addDivider() { html += '<hr class="divider">'; }
+
+  // ====== 3.1 趋势 ======
+  if (R.date && hasMeasure) {
+    addSection('1', '采购趋势', '按月汇总, 标注峰值与低谷');
+    addChart('月度' + measure + '趋势', '按 ' + R.date + ' 月度汇总 ' + measure,
+      function() { return lineOpt(aggregateByDate(R.date, measure)); }, true);
+    closeSection();
+    addDivider();
+  }
+
+  // ====== 3.2 产品维度 ======
+  if (R.product && hasMeasure) {
+    addSection('2', '产品维度', '产品大类排名与占比, 细分型号 Top/Bottom');
+    addChart('产品大类采购量排名', '按 ' + R.product + ' 分组, 汇总 ' + measure,
+      function() { return barOptH(aggregateBy(R.product, measure)); }, false);
+    addChart('产品大类占比', '各类占比分布',
+      function() { return pieOpt(aggregateBy(R.product, measure)); }, false);
+    if (R.subProduct) {
+      var subData = aggregateBy(R.subProduct, measure);
+      addChart('细分型号 Top 10', '头部产品识别',
+        function() {
+          var d = subData.slice().sort(function(a,b){return b.value-a.value;}).slice(0,10);
+          return barOptH(d, { color: C.green, colorLight: '#8db88a' });
+        }, false);
+      addChart('细分型号 Bottom 10', '尾部产品识别',
+        function() {
+          var d = subData.slice().sort(function(a,b){return a.value-b.value;}).slice(0,10);
+          return barOptH(d, { color: C.neutral, colorLight: '#bbb' });
+        }, false);
+    }
+    closeSection();
+    addDivider();
+  }
+
+  // ====== 3.3 区域维度 ======
+  if (R.region && hasMeasure) {
+    addSection('3', '区域维度', '大区排名, 省份 Top/Bottom 对比');
+    addChart('大区采购量排名', '按 ' + R.region + ' 分组',
+      function() {
+        var d = aggregateBy(R.region, measure);
+        return barOptV(d, {
+          colorFn: function(i, item, data) {
+            return i === 0 ? C.primary : (i >= data.length - 2 ? C.neutral : C.warm);
+          }
+        });
+      }, false);
+    if (R.province) {
+      addChart('省份采购量 Top 10 & Bottom 10', '省份层面分布对比',
+        function() { return dualBarOpt(aggregateBy(R.province, measure), aggregateBy(R.province, measure)); }, false);
+    }
+    closeSection();
+    addDivider();
+  }
+
+  // ====== 3.4 客户维度 ======
+  if (R.customer && hasMeasure) {
+    addSection('4', '客户维度', '头部客户识别, 机构性质分布');
+    addChart('客户采购量 Top 10', '按 ' + R.customer + ' 分组',
+      function() {
+        var d = aggregateBy(R.customer, measure).sort(function(a,b){return b.value-a.value;}).slice(0,10);
+        return barOptH(d);
+      }, false);
+    if (R.orgType) {
+      addChart('机构性质分布', '各类型机构贡献',
+        function() { return pieOpt(aggregateBy(R.orgType, measure)); }, false);
+    }
+    closeSection();
+    addDivider();
+  }
+
+  // ====== 3.5 渠道维度 ======
+  if (R.channel && hasMeasure) {
+    addSection('5', '渠道维度', '线上/线下对比, 渠道与产品交叉');
+    var chData = aggregateBy(R.channel, measure);
+    if (chData.length === 2) {
+      addChart('渠道总量对比', '线上 vs 线下',
+        function() {
+          return {
+            textStyle: { fontFamily: C.font, color: C.text, fontSize: 12 },
+            tooltip: { trigger: 'item', backgroundColor: '#fff', borderColor: C.axis, textStyle: { color: C.text } },
+            legend: { bottom: 0, textStyle: { color: C.textLight, fontSize: 12 }, itemWidth: 12, itemHeight: 12 },
+            series: [{ type: 'pie', radius: ['40%', '70%'], center: ['50%', '45%'],
+              data: chData.map(function(d, i) { return { name: d.name, value: d.value, itemStyle: { color: i === 0 ? C.secondary : C.primary } }; }),
+              label: { color: C.text, fontSize: 13, formatter: '{b}\n{c}\n{d}%' }, labelLine: { length: 15, length2: 10 },
+              itemStyle: { borderColor: '#fff', borderWidth: 3 }
+            }]
+          };
+        }, true);
+    } else {
+      addChart('渠道采购量排名', '按 ' + R.channel + ' 分组',
+        function() { return barOptH(aggregateBy(R.channel, measure)); }, false);
+    }
+    if (R.product) {
+      addChart('渠道 x 产品大类交叉', '各品类渠道分布',
+        function() { return groupedBarOpt(crossGrouped(R.product, R.channel, measure), R.product, R.channel); }, false);
+    }
+    closeSection();
+    addDivider();
+  }
+
+  // ====== 3.6 团队维度 ======
+  if (R.manager && hasMeasure) {
+    addSection('6', '团队维度', '区域经理排名, 梯队分界标注');
+    addChart('区域经理采购量排名', '人员绩效对比',
+      function() {
+        var d = aggregateBy(R.manager, measure);
+        var midVal = d.length > 10 ? d.sort(function(a,b){return b.value-a.value;})[9].value : 25000;
+        return barOptV(d, {
+          rotate: 35, fontSize: 11, labelRotate: 90, labelSize: 10,
+          grid: { left: '3%', right: '4%', bottom: '12%', top: '6%', containLabel: true },
+          colorFn: function(i, item, data) {
+            var sorted = data.slice().sort(function(a,b){return b.value-a.value;});
+            var rank = sorted.indexOf(item);
+            return rank < 10 ? C.primary : C.neutral;
+          },
+          markLine: { symbol: 'none', lineStyle: { color: C.warm, type: 'dashed', width: 1.5 }, label: { color: C.warm, fontSize: 11 }, data: [{ yAxis: midVal, name: '梯队分界线' }] }
+        });
+      }, true);
+    closeSection();
+    addDivider();
+  }
+
+  // ====== 3.7 特价与服务商 ======
+  var hasPricing = (R.label && hasMeasure);
+  var hasSP = (R.serviceProvider && hasMeasure);
+  if (hasPricing || hasSP) {
+    addSection('7', '特价与服务商', '特价策略效果, 服务商排名');
+    if (hasPricing) {
+      addChart('特价标签采购量对比', '策略效果评估',
+        function() {
+          var d = aggregateBy(R.label, measure);
+          return barOptV(d, { fontSize: 13, labelSize: 13,
+            colorFn: function(i) { return C.palette[i % C.palette.length]; }
+          });
+        }, false);
+    }
+    if (hasSP) {
+      addChart('服务商采购量 Top 10', '供应链排名',
+        function() {
+          var d = aggregateBy(R.serviceProvider, measure).sort(function(a,b){return b.value-a.value;}).slice(0,10);
+          return barOptH(d, { color: C.secondary, colorLight: '#8da8bf' });
+        }, false);
+    }
+    closeSection();
+    addDivider();
+  }
+
+  // ====== 3.8 交叉分析 ======
+  if (R.region && R.product && hasMeasure) {
+    addSection('8', '交叉分析', '大区 x 产品 热力矩阵');
+    addChart('大区 x 产品大类 热力矩阵', '区域产品偏好, 颜色深浅表示 ' + measure,
+      function() { return heatOpt(crossAggregate(R.region, R.product, measure), R.region, R.product); }, true);
+    closeSection();
+    addDivider();
+  }
+
+  // ====== 3.9 流通途径 ======
+  if (R.flowChannel && hasMeasure) {
+    addSection('9', '流通途径', '流通商排名');
+    addChart('流通途径采购量排名', '按 ' + R.flowChannel + ' 分组',
+      function() { return barOptH(aggregateBy(R.flowChannel, measure), { color: C.warm, colorLight: '#e8c8a0' }); }, true);
+    closeSection();
+  }
+
+  // --- Render ---
+  chartArea.innerHTML = html;
+  setTimeout(function() {
+    for (var i = 0; i < charts.length; i++) {
+      var dom = document.getElementById(charts[i].id);
+      if (dom) {
+        var inst = echarts.init(dom);
+        inst.setOption(charts[i].optFn());
+      }
+    }
+  }, 50);
+
+  document.getElementById('footerText').textContent =
+    '采购经营分析看板 / ' + Data.rows.length.toLocaleString() + ' 条记录 / ' +
+    Data.fields.length + ' 个字段 / 识别 ' + roleList.length + ' 个经营维度 / 浏览器本地解析';
+}
+
+// ============================================================
+// 文件上传
+// ============================================================
+var uploadZone = document.getElementById('uploadZone');
+var fileInput = document.getElementById('fileInput');
+
+uploadZone.addEventListener('click', function() { fileInput.click(); });
+fileInput.addEventListener('change', handleFile);
+uploadZone.addEventListener('dragover', function(e) { e.preventDefault(); uploadZone.classList.add('dragover'); });
+uploadZone.addEventListener('dragleave', function() { uploadZone.classList.remove('dragover'); });
+uploadZone.addEventListener('drop', function(e) {
+  e.preventDefault(); uploadZone.classList.remove('dragover');
+  if (e.dataTransfer.files.length) handleFile({ target: { files: e.dataTransfer.files } });
+});
+
+document.getElementById('reuploadBtn').addEventListener('click', function() {
+  document.getElementById('uploadView').classList.remove('hidden');
+  document.getElementById('dashboardView').classList.add('hidden');
+});
+
+function handleFile(e) {
+  var file = e.target.files[0];
+  if (!file) return;
+  document.getElementById('uploadLoading').style.display = 'block';
+
+  var reader = new FileReader();
+  reader.onload = function(ev) {
+    var bytes = new Uint8Array(ev.target.result);
+    var wb = XLSX.read(bytes, { type: 'array', cellDates: true });
+    var ws = wb[wb.SheetNames[0]];
+    var json = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+
+    if (json.length < 2) { alert('数据至少需要表头 + 1 行数据'); return; }
+
+    Data.headers = json[0].map(String);
+    Data.rows = json.slice(1).map(function(r) {
+      var o = {}; for (var i = 0; i < Data.headers.length; i++) o[Data.headers[i]] = r[i];
+      return o;
+    });
+    Data.fields = detectFields(Data.headers, Data.rows);
+    Data.fileName = file.name;
+
+    document.getElementById('uploadLoading').style.display = 'none';
+    document.getElementById('uploadView').classList.add('hidden');
+    document.getElementById('dashboardView').classList.remove('hidden');
+    generateDashboard(file.name);
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+// ============================================================
+// LLM 分析报告
+// ============================================================
+var LLM_CFG_KEY = 'sales_dash_llm_cfg';
+var lastReportMd = '';
+
+function getLlmCfg() {
+  var cfg = {};
+  try { cfg = JSON.parse(localStorage.getItem(LLM_CFG_KEY)) || {}; } catch (e) {}
+  return {
+    baseUrl: (cfg.baseUrl || 'https://api.deepseek.com/v1').replace(/\/+$/, ''),
+    apiKey: cfg.apiKey || '',
+    model: cfg.model || 'deepseek-chat'
+  };
+}
+
+var llmMask = document.getElementById('llmMask');
+function openLlmModal() {
+  var cfg = getLlmCfg();
+  document.getElementById('cfgBaseUrl').value = cfg.baseUrl;
+  document.getElementById('cfgApiKey').value = cfg.apiKey;
+  document.getElementById('cfgModel').value = cfg.model;
+  llmMask.classList.remove('hidden');
+}
+document.getElementById('llmSettingsBtn').addEventListener('click', openLlmModal);
+document.getElementById('llmCancelBtn').addEventListener('click', function() { llmMask.classList.add('hidden'); });
+llmMask.addEventListener('click', function(e) { if (e.target === llmMask) llmMask.classList.add('hidden'); });
+document.getElementById('llmSaveBtn').addEventListener('click', function() {
+  localStorage.setItem(LLM_CFG_KEY, JSON.stringify({
+    baseUrl: document.getElementById('cfgBaseUrl').value.trim(),
+    apiKey: document.getElementById('cfgApiKey').value.trim(),
+    model: document.getElementById('cfgModel').value.trim()
+  }));
+  llmMask.classList.add('hidden');
+});
+
+// 聚合摘要: 只发统计结果, 不发原始明细
+function buildSummary() {
+  var R = Data.roles, measure = getMeasure();
+  var summary = {
+    文件: Data.fileName, 数据行数: Data.rows.length, 度量指标: measure,
+    字段: Data.fields.map(function(f) { return { 名称: f.name, 类型: f.type, 角色: f.role }; })
+  };
+  if (measure) {
+    var total = Data.rows.reduce(function(s, r) { return s + toNum(r[measure]); }, 0);
+    summary[measure + '_总计'] = Math.round(total);
+  }
+  if (R.date && measure) {
+    var trend = aggregateByDate(R.date, measure);
+    summary['月度趋势'] = trend.slice(0, 36).map(function(d) { return { 月份: d[0], 值: d[1] }; });
+  }
+  var dimRoles = { product: '产品大类', subProduct: '细分型号', region: '大区', province: '省份',
+    customer: '客户', orgType: '机构性质', channel: '渠道', manager: '区域经理',
+    label: '特价标签', serviceProvider: '服务商', flowChannel: '流通途径' };
+  for (var role in dimRoles) {
+    if (R[role] && measure) {
+      var agg = aggregateBy(R[role], measure).sort(function(a, b) { return b.value - a.value; });
+      summary[dimRoles[role] + '_Top10'] = agg.slice(0, 10);
+      if (agg.length > 10) summary[dimRoles[role] + '_Bottom5'] = agg.slice(-5);
+      summary[dimRoles[role] + '_去重数'] = agg.length;
+    }
+  }
+  return summary;
+}
+
+var REPORT_PROMPT = '你是一位资深经营分析顾问。根据用户提供的销售/采购数据聚合摘要 (JSON), 输出一份结构化的中文经营分析报告 (Markdown)。要求:\n' +
+  '1. 包含小节: 核心结论 (3-5 条要点) / 趋势分析 / 维度亮点 (按数据实际包含的维度展开) / 风险与异常 / 行动建议 (可落地, 3-5 条)。\n' +
+  '2. 所有数字必须来自提供的数据, 不得编造; 引用具体数值增强说服力。\n' +
+  '3. 语言精练专业, 避免空话套话, 总长度 800 字以内。';
+
+function renderMd(md) {
+  if (window.marked) return marked.parse(md);
+  var esc = md.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  esc = esc.replace(/^### (.*)$/gm, '<h3>$1</h3>').replace(/^## (.*)$/gm, '<h2>$1</h2>').replace(/^# (.*)$/gm, '<h1>$1</h1>');
+  esc = esc.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  esc = esc.replace(/^[-*] (.*)$/gm, '<li>$1</li>');
+  return esc.replace(/\n{2,}/g, '<br><br>').replace(/\n/g, '<br>');
+}
+
+async function generateReport() {
+  var cfg = getLlmCfg();
+  if (!cfg.apiKey) { openLlmModal(); return; }
+
+  var btn = document.getElementById('genReportBtn');
+  var section = document.getElementById('reportSection');
+  var box = document.getElementById('reportBox');
+  var actions = document.getElementById('reportActions');
+  btn.classList.add('loading'); btn.textContent = '生成中...';
+  section.classList.remove('hidden'); actions.classList.add('hidden');
+  box.innerHTML = '<div class="report-loading">正在调用 ' + cfg.model + ' 生成报告, 请稍候...</div>';
+  section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  try {
+    var resp = await fetch(cfg.baseUrl + '/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.apiKey },
+      body: JSON.stringify({
+        model: cfg.model,
+        messages: [
+          { role: 'system', content: REPORT_PROMPT },
+          { role: 'user', content: '数据聚合摘要如下:\n' + JSON.stringify(buildSummary(), null, 1) }
+        ],
+        temperature: 0.3,
+        max_tokens: 2000
+      })
+    });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status + ' / ' + (await resp.text()).slice(0, 300));
+    var data = await resp.json();
+    lastReportMd = data.choices[0].message.content;
+    box.innerHTML = renderMd(lastReportMd);
+    actions.classList.remove('hidden');
+  } catch (e) {
+    box.innerHTML = '<div class="report-error">报告生成失败: ' + e.message +
+      '\n\n排查建议:\n- 若是 Failed to fetch / CORS: 该接口不允许浏览器直连, 需支持跨域的网关或本地代理\n- 若是 401: 检查 API Key\n- 若是 404: 检查 Base URL 是否以 /v1 结尾、模型名是否正确</div>';
+  } finally {
+    btn.classList.remove('loading'); btn.textContent = '生成 AI 报告';
+  }
+}
+document.getElementById('genReportBtn').addEventListener('click', generateReport);
+
+document.getElementById('downloadReportBtn').addEventListener('click', function() {
+  var blob = new Blob([lastReportMd], { type: 'text/markdown;charset=utf-8' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'AI分析报告_' + (Data.fileName || 'report').replace(/\.[^.]+$/, '') + '.md';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+document.getElementById('copyReportBtn').addEventListener('click', function() {
+  navigator.clipboard.writeText(lastReportMd).then(function() { alert('已复制'); });
+});
+
+window.addEventListener('resize', function() {
+  document.querySelectorAll('.chart-body').forEach(function(el) {
+    var inst = echarts.getInstanceByDom(el);
+    if (inst) inst.resize();
+  });
+});
+</script>
+</body>
+</html>
